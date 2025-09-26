@@ -1,5 +1,6 @@
 import json
 import time
+import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
@@ -7,6 +8,24 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from webdriver_manager.chrome import ChromeDriverManager
+
+
+def parse_capacity(capacity_text):
+    """
+    Parse capacity string like '70-2000 pax' into min and max capacity.
+    If only one number is present (e.g. '2000 pax'), treat it as max with min=1.
+    """
+    if not capacity_text:
+        return "", ""
+
+    nums = re.findall(r"\d+", capacity_text)
+
+    if len(nums) >= 2:
+        return int(nums[0]), int(nums[1])
+    elif len(nums) == 1:
+        return 1, int(nums[0])
+    else:
+        return "", ""
 
 
 def load_cards_from_page(page_url, city_name, scroll_pause=4):
@@ -74,12 +93,15 @@ def load_cards_from_page(page_url, city_name, scroll_pause=4):
         if len(price_blocks) >= 2:
             non_veg_plate_price = price_blocks[1].text.replace("\n", " ").strip()
 
-        capacity, rooms = "", ""
+        # ✅ Capacity parsing
+        capacity_text, rooms = "", ""
+        min_capacity, max_capacity = "", ""
         chips = vendor.find_elements(By.CSS_SELECTOR, ".v-center.margin-10 p[title]")
         for chip in chips:
             txt = chip.get_attribute("title")
             if "pax" in txt.lower():
-                capacity = txt
+                capacity_text = txt
+                min_capacity, max_capacity = parse_capacity(txt)
             elif "room" in txt.lower():
                 rooms = txt
 
@@ -100,7 +122,9 @@ def load_cards_from_page(page_url, city_name, scroll_pause=4):
             "reviews": reviews,
             "location": location,
             "venue_type": venue_type,
-            "capacity": capacity,
+            "capacity_text": capacity_text,   # raw text
+            "min_capacity": min_capacity,
+            "max_capacity": max_capacity,
             "veg_plate_price": veg_plate_price,
             "non_veg_plate_price": non_veg_plate_price,
             "rooms": rooms,
@@ -112,7 +136,7 @@ def load_cards_from_page(page_url, city_name, scroll_pause=4):
     return data
 
 
-def scrape_city(city_slug, city_name, max_pages=5):
+def scrape_city(city_slug, city_name, max_pages=2):
     all_data = []
     base_url = f"https://www.wedmegood.com/vendors/{city_slug}/wedding-venues/?page={{}}"
 
